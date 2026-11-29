@@ -33,17 +33,29 @@ syntax
        | Gamma, x : T               // term variable binding
        | Gamma, X                   // type variable binding
 
-    (T1 sum T2) := fall X . ((T1 -> X) -> ((T2 -> X) -> X))  // 3
-    
-    inl := lambda X1 . (lambda X2 . (lambda x : X1 . (lambda X . (lambda x1 : (X1 -> X) . (lambda x2 : (X2 -> X) . (x1 x)))))) // 4
+// 3
+    // ∀X. (T1 -> X) -> (T2 -> X) -> X 
+    (T1 sum T2) := fall X . ((T1 -> X) -> ((T2 -> X) -> X)) 
 
-    inr := lambda X1 . (lambda X2 . (lambda x : X2 . (lambda X . (lambda x1 : (X1 -> X) . (lambda x2 : (X2 -> X) . (x2 x)))))) // 5
+// 4  
+    // λX1. λX2. λx : X1. λX. (λa : X1 -> X). (λb : X2 -> X). a x
+    // x = value, x1 = a, x2 = b 
+    inl := lambda X1 . (lambda X2 . (lambda x : X1 . (lambda X . (lambda x1 : (X1 -> X) . (lambda x2 : (X2 -> X) . (x1 x)))))) 
 
+// 5
+    // λX1. λX2. λx : X2. λX. (λa : X1 -> X). (λb : X2 -> X). b x
+    // x = value, x1 = a, x2 = b 
+    inr := lambda X1 . (lambda X2 . (lambda x : X2 . (lambda X . (lambda x1 : (X1 -> X) . (lambda x2 : (X2 -> X) . (x2 x)))))) 
+
+// 6
+    // λX1. λX2. λX3. (λx : X1 + X2). (λa : X1 -> X3). (λb : X2 -> X3). x [X3] a b
+    // x = sum, x1 = a, x2 = b
     cases :=  lambda X1 . (lambda X2 . (lambda X3 . (lambda x : (X1 sum X2) . (lambda x1 : (X1 -> X3) . (lambda x2 : (X2 -> X3) . 
-    (((x {X3}) x1) x2)))))) // 6
+    (((x {X3}) x1) x2)))))) 
 
 // 10
-    Nat := fall X . ((X -> X) -> (X -> X)) // Successor -> Zero -> X
+    // CNat = ∀X. (X -> X) -> X -> X      (successor -> zero -> X)
+    Nat := fall X . ((X -> X) -> (X -> X)) 
 
 // 11
     // λX. λs: X -> X. λz: X . z
@@ -66,8 +78,11 @@ syntax
 
 // 15
     // x1 = s, x2 = z
+    // one = λX. λs: X -> X. λz: X . s z
     one := lambda X . (lambda x1 : (X -> X) . (lambda x2 : X . (x1 x2)))
+    // two = λX. λs: X -> X. λz: X . s (s z)
     two := lambda X . (lambda x1 : (X -> X) . (lambda x2 : X . (x1 (x1 x2))))
+    // three = λX. λs: X -> X. λz: X . s (s (s z))
     three := lambda X . (lambda x1 : (X -> X) . (lambda x2 : X . (x1 (x1 (x1 x2)))))
 /*
 3. Judgments
@@ -283,7 +298,39 @@ t' ->* t''
 --------------- Ms-Trans
 t ->* t''   
 
-// tapp multistep: if t ->* t' then t {T} ->* t' {T}
+/*
+    Este lema existe porque ->* é definida passo a passo, por Ms-Refl e Ms-Trans, e não há uma regra que
+junte duas sequências de passos. Quando uma redução é feita em duas fases,
+este lema junta-as: se t ->* t' e t' ->* t'' então t ->* t''.
+*/
+lemma multi-trans:
+    forall d1: t ->* t'
+    forall d2: t' ->* t''
+    exists t ->* t''
+    proof by induction on d1:
+    case rule
+        ------------ Ms-Refl
+        _: t ->* t
+    is
+        proof by d2
+    end case
+    case rule
+        d3: t1 -> t1'
+        d4: t1' ->* t1''
+        ------------------ Ms-Trans
+        _: t1 ->* t1''
+    is
+        d5: t1' ->* t'' by lemma multi-trans on d4, d2
+        proof by rule Ms-Trans on d3, d5
+    end case
+    end induction
+end lemma
+
+/*
+    Este lema existe porque a regra E-TApp só reduz um passo de cada vez: se t -> t' então t {T} -> t' {T}.
+    Quando o termo da esquerda de uma aplicação de tipo precisa de vários passos para chegar a um valor, 
+este lema estende essa propriedade a ->*: se t ->* t' então t {T} ->* t' {T}.
+*/
 lemma multi-tapp:
     forall d: t ->* t'
     forall T2
@@ -308,29 +355,11 @@ lemma multi-tapp:
     end induction
 end lemma
 
-lemma multi-trans:
-    forall d1: t ->* t'
-    forall d2: t' ->* t''
-    exists t ->* t''
-    proof by induction on d1:
-    case rule
-        ------------ Ms-Refl
-        _: t ->* t
-    is
-        proof by d2
-    end case
-    case rule
-        d3: t1 -> t1'
-        d4: t1' ->* t1''
-        ------------------ Ms-Trans
-        _: t1 ->* t1''
-    is
-        d5: t1' ->* t'' by lemma multi-trans on d4, d2
-        proof by rule Ms-Trans on d3, d5
-    end case
-    end induction
-end lemma
-
+/*
+    Este lema existe porque a regra E-App1 só reduz um passo de cada vez: se t1 -> t1' então t1 t2 -> t1' t2.
+    Quando o termo da esquerda de uma aplicação precisa de vários passos para chegar a um valor,
+este lema estende essa propriedade a ->*: se t1 ->* t1' então t1 t2 ->* t1' t2.
+*/
 lemma multi-app1:
     forall d: t1 ->* t1'
     forall t2
@@ -355,6 +384,11 @@ lemma multi-app1:
     end induction
 end lemma
 
+/*
+    Este lema existe porque a regra E-App2 só reduz um passo de cada vez: se t1 é um valor e t2 -> t2' então t1 t2 -> t1 t2'.
+    Quando o argumento de uma aplicação precisa de vários passos para chegar a um valor,
+este lema estende essa propriedade a ->*: se t1 é um valor e t2 ->* t2' então t1 t2 ->* t1 t2'.
+*/
 lemma multi-app2:
     forall d1: value t1
     forall d2: t2 ->* t2'
@@ -379,7 +413,12 @@ lemma multi-app2:
     end induction
 end lemma
 
-// cases applied to three types reduces to its instantiated body
+/*
+    Este lema existe porque cases é uma abstração de tipo aninhada e, por isso, aplicá-la a T1, T2 e T3 leva
+três passos (E-TAppTAbs, um por cada tipo), com E-TApp pelo meio. O lema junta-os: (((cases {T1}) {T2}) {T3})
+reduz em zero ou mais passos ao corpo de cases, já instanciado com os três tipos:
+lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2))).
+*/
 lemma cases-inst:
     forall T1
     forall T2
@@ -400,7 +439,13 @@ lemma cases-inst:
     proof by lemma multi-trans on d9, d12
 end lemma
 
-// inl applied to two types and a value reduces to a type abstraction
+/*
+    Este lema existe porque inl, ao ser aplicada a T1, T2 e a um valor t, precisa de vários passos antes de
+virar uma abstração de tipo (E-TAppTAbs duas vezes e E-AppAbs para t). O lema junta-os:
+((inl {T1}) {T2}) t reduz em zero ou mais passos a
+lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))),
+isto é, a um valor que, dados dois handlers, chama o da esquerda com t.
+*/
 lemma inl-inst:
     forall T1
     forall T2
@@ -428,20 +473,20 @@ lemma case-inl:
     forall dF2: value (lambda x4 : T2 . t2[x4])
     forall T3
     exists ((((((cases {T1}) {T2}) {T3}) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) ->* t1[t]
-    // 1. reduce the head cases {T1} {T2} {T3}
+    // 1. reduzir a cabeça cases {T1} {T2} {T3}
     d1: (((cases {T1}) {T2}) {T3}) ->* (lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) by lemma cases-inst on T1, T2, T3
     d2: ((((cases {T1}) {T2}) {T3}) (((inl {T1}) {T2}) t)) ->* ((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) by lemma multi-app1 on d1, (((inl {T1}) {T2}) t)
     d3: (((((cases {T1}) {T2}) {T3}) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) ->* (((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) by lemma multi-app1 on d2, (lambda x3 : T1 . t1[x3])
     d4: ((((((cases {T1}) {T2}) {T3}) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) ->* ((((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) by lemma multi-app1 on d3, (lambda x4 : T2 . t2[x4])
 
-    // 2. reduce the injected argument to a value
+    // 2. reduzir o argumento injetado até um valor
     d5: (((inl {T1}) {T2}) t) ->* (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) by lemma inl-inst on T1, T2, dv
     d6: value (lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) by rule value-abs
     d7: ((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) ->* ((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))))) by lemma multi-app2 on d6, d5
     d8: (((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) ->* (((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))))) (lambda x3 : T1 . t1[x3])) by lemma multi-app1 on d7, (lambda x3 : T1 . t1[x3])
     d9: ((((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (((inl {T1}) {T2}) t)) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) ->* ((((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))))) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) by lemma multi-app1 on d8, (lambda x4 : T2 . t2[x4])
     
-    // 3. beta-reduce cases against the three arguments
+    // 3. fazer beta-redução de cases com os três argumentos
     d10: value (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) by rule value-tabs
     d11: ((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))))) -> (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) x1) x2))) by rule E-AppAbs on d10
     d12: (((lambda x : (T1 sum T2) . (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (((x {T3}) x1) x2)))) (lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t))))) (lambda x3 : T1 . t1[x3])) -> ((lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) x1) x2))) (lambda x3 : T1 . t1[x3])) by rule E-App1 on d11
@@ -450,7 +495,7 @@ lemma case-inl:
     d15: (((lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) x1) x2))) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) -> ((lambda x2 : (T2 -> T3) . ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) (lambda x3 : T1 . t1[x3])) x2)) (lambda x4 : T2 . t2[x4])) by rule E-App1 on d14
     d16: ((lambda x2 : (T2 -> T3) . ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) (lambda x3 : T1 . t1[x3])) x2)) (lambda x4 : T2 . t2[x4])) -> ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) by rule E-AppAbs on dF2
 
-    // 4. instantiate the body of the injected value at T3 and apply the handlers
+    // 4. instanciar o corpo do valor injetado em T3 e aplicar os handlers
     d17: ((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) -> (lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (x1 t))) by rule E-TAppTAbs
     d18: (((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) (lambda x3 : T1 . t1[x3])) -> ((lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (x1 t))) (lambda x3 : T1 . t1[x3])) by rule E-App1 on d17
     d19: ((((lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x5 t)))) {T3}) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) -> (((lambda x1 : (T1 -> T3) . (lambda x2 : (T2 -> T3) . (x1 t))) (lambda x3 : T1 . t1[x3])) (lambda x4 : T2 . t2[x4])) by rule E-App1 on d18
@@ -459,7 +504,7 @@ lemma case-inl:
     d22: ((lambda x2 : (T2 -> T3) . ((lambda x3 : T1 . t1[x3]) t)) (lambda x4 : T2 . t2[x4])) -> ((lambda x3 : T1 . t1[x3]) t) by rule E-AppAbs on dF2
     d23: ((lambda x3 : T1 . t1[x3]) t) -> t1[t] by rule E-AppAbs on dv
 
-    // 5. chain the single steps (built backwards) and the multi-step pieces
+    // 5. encadear os passos simples (construídos de trás para a frente) e as sequências de passos
     d24: t1[t] ->* t1[t] by rule Ms-Refl
     d25: ((lambda x3 : T1 . t1[x3]) t) ->* t1[t] by rule Ms-Trans on d23, d24
     d26: ((lambda x2 : (T2 -> T3) . ((lambda x3 : T1 . t1[x3]) t)) (lambda x4 : T2 . t2[x4])) ->* t1[t] by rule Ms-Trans on d22, d25
@@ -474,7 +519,13 @@ end lemma
 
 // 9
 
-// inr applied to two types and a value reduces to a type abstraction
+/*
+    Este lema existe porque inr, ao ser aplicada a T1, T2 e a um valor t, precisa de vários passos antes de
+virar uma abstração de tipo (E-TAppTAbs duas vezes e E-AppAbs para t). O lema junta-os:
+((inr {T1}) {T2}) t reduz em zero ou mais passos a
+lambda X . (lambda x5 : (T1 -> X) . (lambda x6 : (T2 -> X) . (x6 t))),
+isto é, a um valor que, dados dois handlers, chama o da direita com t.
+*/
 lemma inr-inst:
     forall T1
     forall T2
@@ -652,7 +703,13 @@ end lemma
 
 // 13
 
-// iter {T} t t1 t2 unfolds to t {T} t2 t1, for values t (the number), t1 and t2
+/*
+    Este lema existe porque iter é um termo que, ao ser aplicado a T, ao número t e aos argumentos t1 e t2,
+precisa de vários passos (E-TAppTAbs e três E-AppAbs, um por cada argumento) antes de se reduzir.
+O lema junta-os: ((((iter {T}) t) t1) t2) reduz em zero ou mais passos a (((t {T}) t2) t1),
+isto é, iter limita-se a passar a t o passo t2 e o caso base t1, por esta ordem, e é o numeral t que faz as iterações.
+Os argumentos t, t1 e t2 têm de ser valores, porque a avaliação é call-by-value.
+*/
 lemma iter-unfold:
     forall T
     forall dv: value t
@@ -682,14 +739,21 @@ lemma iter-zero:
     forall dv1: value t1
     forall dv2: value t2
     exists (((((iter {T}) zero) t1) t2) ->* t1)
+    // 1. desdobrar iter {T} zero t1 t2 em (zero {T}) t2 t1
     d1: value zero by rule value-tabs
     d2: ((((iter {T}) zero) t1) t2) ->* (((zero {T}) t2) t1) by lemma iter-unfold on T, d1, dv1, dv2
+
+    // 2. instanciar zero em T e aplicá-lo ao passo t2: o corpo de zero não usa o passo, por isso é descartado
     d3: (zero {T}) -> (lambda x1 : (T -> T) . (lambda x2 : T . x2)) by rule E-TAppTAbs
     d4: ((zero {T}) t2) -> ((lambda x1 : (T -> T) . (lambda x2 : T . x2)) t2) by rule E-App1 on d3
     d5: (((zero {T}) t2) t1) -> (((lambda x1 : (T -> T) . (lambda x2 : T . x2)) t2) t1) by rule E-App1 on d4
     d6: ((lambda x1 : (T -> T) . (lambda x2 : T . x2)) t2) -> (lambda x2 : T . x2) by rule E-AppAbs on dv2
     d7: (((lambda x1 : (T -> T) . (lambda x2 : T . x2)) t2) t1) -> ((lambda x2 : T . x2) t1) by rule E-App1 on d6
+
+    // 3. aplicar o resultado ao caso base t1, que é o que sobra
     d8: ((lambda x2 : T . x2) t1) -> t1 by rule E-AppAbs on dv1
+
+    // 4. encadear os passos simples (construídos de trás para a frente) e o desdobramento
     d9: t1 ->* t1 by rule Ms-Refl
     d10: ((lambda x2 : T . x2) t1) ->* t1 by rule Ms-Trans on d8, d9
     d11: (((lambda x1 : (T -> T) . (lambda x2 : T . x2)) t2) t1) ->* t1 by rule Ms-Trans on d7, d10
@@ -704,18 +768,25 @@ lemma iter-succ:
     forall dv1: value t1
     forall dv2: value t2
     exists ((((iter {T}) (succ t)) t1) t2) ->* (t2 (((t {T}) t2) t1)) and (t2 ((((iter {T}) t) t1) t2)) ->* (t2 (((t {T}) t2) t1))
-    // left: iter {T} (succ t) t1 t2 ->* t2 (t {T} t2 t1)
+    // esquerda: iter {T} (succ t) t1 t2 ->* t2 ((t {T}) t2 t1)
+    // 1. reduzir a cabeça iter {T}
     d1: (iter {T}) -> (lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) by rule E-TAppTAbs
     d2: ((iter {T}) (succ t)) -> ((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) by rule E-App1 on d1
     d3: (((iter {T}) (succ t)) t1) -> (((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) t1) by rule E-App1 on d2
     d4: ((((iter {T}) (succ t)) t1) t2) -> ((((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) t1) t2) by rule E-App1 on d3
+    
+    // 2. reduzir succ t até um valor (a avaliação é call-by-value, por isso o argumento tem de ser um valor)
     d5: (succ t) -> (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) by rule E-AppAbs on dv
     d6: (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) ->* (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) by rule Ms-Refl
     d7: (succ t) ->* (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) by rule Ms-Trans on d5, d6
+    
+    // 3. reduzir o argumento de iter até esse valor
     d8: value (lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) by rule value-abs
     d9: ((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) ->* ((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) by lemma multi-app2 on d8, d7
     d10: (((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) t1) ->* (((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) t1) by lemma multi-app1 on d9, t1
     d11: ((((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) t1) t2) ->* ((((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) t1) t2) by lemma multi-app1 on d10, t2
+    
+    // 4. fazer beta-redução do iter instanciado com o numeral, t1 e t2
     d12: value (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) by rule value-tabs
     d13: ((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) -> (lambda x1 : T . (lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) x1))) by rule E-AppAbs on d12
     d14: (((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) t1) -> ((lambda x1 : T . (lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) x1))) t1) by rule E-App1 on d13
@@ -723,12 +794,16 @@ lemma iter-succ:
     d16: ((lambda x1 : T . (lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) x1))) t1) -> (lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) t1)) by rule E-AppAbs on dv1
     d17: (((lambda x1 : T . (lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) x1))) t1) t2) -> ((lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) t1)) t2) by rule E-App1 on d16
     d18: ((lambda x2 : (T -> T) . ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) x2) t1)) t2) -> ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) t2) t1) by rule E-AppAbs on dv2
+    
+    // 5. instanciar o numeral em T e aplicá-lo ao passo t2 e ao caso base t1
     d19: ((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) -> (lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) by rule E-TAppTAbs
     d20: (((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) t2) -> ((lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) t2) by rule E-App1 on d19
     d21: ((((lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6))))) {T}) t2) t1) -> (((lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) t2) t1) by rule E-App1 on d20
     d22: ((lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) t2) -> (lambda x6 : T . (t2 (((t {T}) t2) x6))) by rule E-AppAbs on dv2
     d23: (((lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) t2) t1) -> ((lambda x6 : T . (t2 (((t {T}) t2) x6))) t1) by rule E-App1 on d22
     d24: ((lambda x6 : T . (t2 (((t {T}) t2) x6))) t1) -> (t2 (((t {T}) t2) t1)) by rule E-AppAbs on dv1 
+    
+    // 6. encadear os passos simples (construídos de trás para a frente) e as sequências de passos
     d25: (t2 (((t {T}) t2) t1)) ->* (t2 (((t {T}) t2) t1)) by rule Ms-Refl
     d26: ((lambda x6 : T . (t2 (((t {T}) t2) x6))) t1) ->* (t2 (((t {T}) t2) t1)) by rule Ms-Trans on d24, d25
     d27: (((lambda x5 : (T -> T) . (lambda x6 : T . (x5 (((t {T}) x5) x6)))) t2) t1) ->* (t2 (((t {T}) t2) t1)) by rule Ms-Trans on d23, d26
@@ -738,7 +813,8 @@ lemma iter-succ:
     d31: ((((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (lambda X . (lambda x5 : (X -> X) . (lambda x6 : X . (x5 (((t {X}) x5) x6)))))) t1) t2) ->* (t2 (((t {T}) t2) t1)) by rule Ms-Trans on d15, d30
     d32: ((((lambda x : Nat . (lambda x1 : T . (lambda x2 : (T -> T) . (((x {T}) x2) x1)))) (succ t)) t1) t2) ->* (t2 (((t {T}) t2) t1)) by lemma multi-trans on d11, d31
     d33: ((((iter {T}) (succ t)) t1) t2) ->* (t2 (((t {T}) t2) t1)) by rule Ms-Trans on d4, d32
-    // right: t2 (iter {T} t t1 t2) ->* t2 (t {T} t2 t1)
+    
+    // direita: t2 (iter {T} t t1 t2) ->* t2 ((t {T}) t2 t1), pelo iter-unfold
     d34: ((((iter {T}) t) t1) t2) ->* (((t {T}) t2) t1) by lemma iter-unfold on T, dv, dv1, dv2
     d35: (t2 ((((iter {T}) t) t1) t2)) ->* (t2 (((t {T}) t2) t1)) by lemma multi-app2 on dv2, d34
     proof by d33, d35
