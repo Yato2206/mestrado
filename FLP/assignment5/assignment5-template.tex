@@ -1,0 +1,182 @@
+% Fundamentals of Programming Languages, 2026/2027
+% Assignment 5: template for the .pdf with Sections 1 and 2
+%
+% Compile with pdflatex (or lualatex, or Overleaf):
+%   pdflatex assignment5-template.tex
+%
+% Derivations use package bussproofs. A quick reference:
+%   \AxiomC{$A$}                 a leaf (a premise with nothing above it)
+%   \UnaryInfC{$B$}              a rule with one premise
+%   \BinaryInfC{$C$}             a rule with two premises
+%   \TrinaryInfC{$D$}            a rule with three premises
+%   \RightLabel{\rn{T-App}}      the rule name, written before the inference
+%   \DisplayProof                ends the derivation and typesets it
+% Premises are pushed in order, and each inference takes the last one, two
+% or three premises. A side condition is a premise like any other. A rule
+% with no premises at all (an axiom, such as M-Empty) is written
+%   \AxiomC{}  \RightLabel{\rn{M-Empty}}  \UnaryInfC{$...$}
+% For large derivations, \scriptsize before the \AxiomC, or a
+% \begin{prooftree} ... \end{prooftree} environment, helps.
+
+\documentclass[a4paper,11pt]{article}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bussproofs}
+\usepackage{enumitem}
+
+% ----------------------------------------------------------------------
+% Macros: linear lambda calculus (ATTAPL, Chapter 1)
+% ----------------------------------------------------------------------
+
+\newcommand{\rn}[1]{\textsc{#1}}                 % rule names
+\newcommand{\Lin}{\mathsf{lin}}                  % qualifiers
+\newcommand{\Un}{\mathsf{un}}
+\newcommand{\Bool}{\mathsf{Bool}}
+\newcommand{\fun}[3]{#1\,(#2 \to #3)}             % q (T -> U)
+\newcommand{\abs}[4]{#1\,\lambda #2{:}#3.\,#4}    % q \x:T. t
+\newcommand{\decl}[3]{#1 \vdash #2 : #3}          % declarative typing
+\newcommand{\csplit}[3]{#1 = #2 \circ #3}         % context split
+\newcommand{\Lc}[1]{\mathcal{L}(#1)}              % linear part of a context
+\newcommand{\Uc}[1]{\mathcal{U}(#1)}              % unrestricted part
+
+% ----------------------------------------------------------------------
+% Macros: session types (Session Types, Chapter 7). Add your own
+% ----------------------------------------------------------------------
+
+\newcommand{\kw}[1]{\mathtt{#1}}
+\newcommand{\Unit}{\kw{unit}}
+\newcommand{\Endq}{\kw{end}_{?}}
+\newcommand{\Ende}{\kw{end}_{!}}
+\newcommand{\linarrow}{\multimap}
+
+\theoremstyle{definition}
+\newtheorem{lemma}{Lemma}
+
+\title{Fundamentals of Programming Languages\\
+  Assignment 5: Linear Types and Session Types}
+\author{Student number --- Name}  % <-- fill in
+\date{}
+
+\begin{document}
+\maketitle
+
+% ======================================================================
+\section*{Reference: some rules of the linear type system}
+% ======================================================================
+
+% The rules of ATTAPL, Figures 1-4 and 1-5, restricted to variables,
+% abstractions and applications. They also serve as examples of bussproofs;
+% copy them into your derivations. You may delete this section.
+
+\paragraph{Context split (Figure 1-4).}
+
+\begin{center}
+  \AxiomC{}
+  \RightLabel{\rn{M-Empty}}
+  \UnaryInfC{$\csplit{\emptyset}{\emptyset}{\emptyset}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Un}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Un\,P}
+    {(\Gamma_1, x{:}\Un\,P)}{(\Gamma_2, x{:}\Un\,P)}$}
+  \DisplayProof
+  \\[2ex]
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Lin1}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Lin\,P}{(\Gamma_1, x{:}\Lin\,P)}{\Gamma_2}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Lin2}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Lin\,P}{\Gamma_1}{(\Gamma_2, x{:}\Lin\,P)}$}
+  \DisplayProof
+\end{center}
+
+\paragraph{Declarative typing (Figure 1-5).}
+
+\begin{center}
+  \AxiomC{$\Un(\Gamma_1, \Gamma_2)$}
+  \RightLabel{\rn{T-Var}}
+  \UnaryInfC{$\decl{\Gamma_1, x{:}T, \Gamma_2}{x}{T}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$q(\Gamma)$}
+  \AxiomC{$\decl{\Gamma, x{:}T_1}{t_2}{T_2}$}
+  \RightLabel{\rn{T-Abs}}
+  \BinaryInfC{$\decl{\Gamma}{\abs{q}{x}{T_1}{t_2}}{\fun{q}{T_1}{T_2}}$}
+  \DisplayProof
+  \\[2ex]
+  \AxiomC{$\decl{\Gamma_1}{t_1}{\fun{q}{T_{11}}{T_{12}}}$}
+  \AxiomC{$\decl{\Gamma_2}{t_2}{T_{11}}$}
+  \RightLabel{\rn{T-App}}
+  \BinaryInfC{$\decl{\Gamma_1 \circ \Gamma_2}{t_1\,t_2}{T_{12}}$}
+  \DisplayProof
+\end{center}
+
+\paragraph{An example derivation.} The linear identity on booleans.
+
+\begin{prooftree}
+  \AxiomC{$\Lin(\emptyset)$}
+  \AxiomC{$\Un(\emptyset, \emptyset)$}
+  \RightLabel{\rn{T-Var}}
+  \UnaryInfC{$\decl{x{:}\Lin\,\Bool}{x}{\Lin\,\Bool}$}
+  \RightLabel{\rn{T-Abs}}
+  \BinaryInfC{$\decl{\emptyset}{\abs{\Lin}{x}{\Lin\,\Bool}{x}}
+    {\fun{\Lin}{\Lin\,\Bool}{\Lin\,\Bool}}$}
+\end{prooftree}
+
+% ======================================================================
+\section*{1. Linear Types}
+% ======================================================================
+
+\subsection*{Exercise 1}
+
+% Linear weakening: a lemma and its proof, or a counterexample.
+
+\subsection*{Exercise 2}
+
+% For each of (a), (b) and (c): a closed term, its derivation in the
+% modified system, the invariant it breaks, and what goes wrong at run time.
+
+\subsection*{Exercise 3}
+
+% Why SASyLF does not yield a simple way to formalise the declarative
+% system of Figures 1-4 and 1-5 and to prove its properties.
+
+\subsection*{Exercise 4}
+
+% Sound or complete: which is preferable? Examples.
+
+% ======================================================================
+\section*{2. Session Types}
+% ======================================================================
+
+\subsection*{Exercise 5}
+
+% (a) The step that introduces the abstraction on sBook, with D for the
+% derivation of the body. (b) The rule that introduces the unrestricted
+% arrow after Shopper, and why its premises hold. (c) The rule and the
+% premise that fail if the voucher's arrow is unrestricted.
+
+\subsection*{Exercise 6}
+
+% The rule and the premise where the derivation for the first fork fails,
+% and the correction.
+
+\subsection*{Exercise 7}
+
+% n, and the reduction steps P_0 -> P_1 -> ... -> P_n, each labelled with
+% the axiom where it originates, as in Example 7.4.1.
+
+\subsection*{Exercise 8}
+
+% A typable program that gets stuck: the expression, its type derivation,
+% and the reduction steps to the stuck state.
+
+\end{document}
+
+%%% Local Variables:
+%%% mode: LaTeX
+%%% TeX-master: t
+%%% End:
