@@ -145,24 +145,26 @@ _ = testBig 100
 
 -- 12
 {-
-Ordem de uso dos três canais de um nó interno. Chamemos c ao canal do pai,
-pl ao canal do filho esquerdo e pr ao canal do filho direito:
+Legenda: 
+c - canal do pai,
+pl - canal do filho esquerdo 
+pr - canal do filho direito:
  
-  1. up:         receive pl, depois receive pr   (as somas dos filhos)
-  2. up:         send c                          (a soma da lista toda)
-  3. down:       receive c                       (o offset recebido do pai)
-  4. down:       send pl, depois send pr         (os offsets dos filhos)
-  5. collection: receive pl, depois receive pr   (as somas de prefixo)
-  6. collection: wait pl, depois wait pr
-  7. collection: send c, depois close c          (as somas de prefixo da lista)
+Ordem das ações de cada nó, por fase: 
+  1. up:         receive pl, receive pr   (as somas dos filhos)
+  2. up:         send c                   (a soma da lista toda)
+  3. down:       receive c                (o offset recebido do pai)
+  4. down:       send pl, send pr         (os offsets dos filhos)
+  5. collection: receive pl, receive pr   (as somas de prefixo)
+  6. collection: wait pl, wait pr         (espera que os filhos fechem)
+  7. collection: send c, close c          (as somas de prefixo da lista)
  
 Cada canal é usado pela ordem do seu tipo. Em c, o nó faz send, receive,
-send, close, que é Scan. Em cada um de pl e pr, faz receive, send, receive,
-wait, que é Dual Scan. O passo 4 vem antes do passo 5, por isso os dois
-filhos recebem os offsets antes de o nó esperar por qualquer resultado, e
-as duas subárvores executam a fase down em paralelo.
+send, close, que é Scan. Em cada um de pl e pr, é feito receive, send, receive,
+wait, que é Dual Scan. Os dois filhos recebem os offsets antes de o nó esperar 
+por qualquer resultado e as duas subárvores executam a fase down em paralelo.
  
-Pode haver deadlock? Não.
+Pode ocorrer deadlock? Não, pelas razões seguintes.
  
 O sistema de tipos não exclui o deadlock (duas threads podem esperar, cada
 uma, por um input que a outra só pode enviar depois do seu próprio input),
@@ -170,34 +172,35 @@ por isso argumentamos diretamente. As threads formam uma árvore e cada canal
 liga um pai a um filho. As três fases estão ordenadas e, em cada uma, uma
 ação só espera por uma ação feita antes nessa ordem, nunca por uma que
 dependa dela. Raciocinamos por indução na altura ou na profundidade do nó.
+
+Para a fase up, fazemos indução na altura. Uma folha envia o seu inteiro como
+primeira ação, sem esperar por nada. Um nó interno só espera pelas somas
+dos filhos, que chegam por indução e, depois, envia a sua própria soma.
+Assim, todos os nós completam a fase up, e o pai da raiz (prefixSums)
+recebe o total.
+
+Já na fase down, o raciocínio é por indução na profundidade. prefixSums envia o offset 0 à
+raiz depois de receber a sua soma. Um nó recebe o seu offset quando o pai
+o envia e, assim que o recebe, envia os offsets aos dois filhos, sem
+esperar primeiro que eles façam o que quer que seja. Portanto, todos os nós
+recebem o seu offset.
+
+Por fim, na fase collection, é feita indução na altura. Uma folha envia a sua soma de
+prefixo logo a seguir a receber o offset e fecha o canal. Um nó
+interno recebe as somas de prefixo dos filhos, que chegam por indução,
+espera que os filhos fechem e, depois, envia o resultado ao pai e fecha o
+canal. O pai está à espera exatamente disso.
  
-  - Fase up, por indução na altura. Uma folha envia o seu inteiro como
-    primeira ação, sem esperar por nada. Um nó interno só espera pelas somas
-    dos filhos, que chegam por indução, e depois envia a sua própria soma.
-    Logo, todos os nós completam a fase up, e o pai da raiz (prefixSums)
-    recebe o total.
- 
-  - Fase down, por indução na profundidade. prefixSums envia o offset 0 à
-    raiz depois de receber a sua soma. Um nó recebe o seu offset quando o pai
-    o envia e, assim que o recebe, envia os offsets aos dois filhos, sem
-    esperar primeiro que eles façam o que quer que seja. Logo, todos os nós
-    recebem o seu offset.
- 
-  - Fase collection, por indução na altura. Uma folha envia a sua soma de
-    prefixo logo a seguir a receber o offset e depois fecha o canal. Um nó
-    interno recebe as somas de prefixo dos filhos, que chegam por indução,
-    espera que os filhos fechem, e depois envia o resultado ao pai e fecha o
-    canal. O pai está à espera exatamente disso.
- 
-A ordem pela qual o nó serve os dois filhos dentro de uma fase não importa:
-os filhos nunca esperam um pelo outro, logo não há ciclo de espera. Além
-disso, não há nenhuma espera que dependa de uma ação posterior: cada receive
+A ordem pela qual o nó serve os dois filhos dentro de uma fase não importa, pois
+os filhos nunca esperam um pelo outro, pelo que não há ciclo de espera. Além
+disso, não há nenhuma espera que dependa de uma ação posterior, já que cada receive
 de um nó tem um send correspondente no outro extremo, que depende apenas de
 passos anteriores da outra thread.
- 
+
 Duas pequenas alterações causariam deadlock. Se o nó recebesse o offset do
 pai (passo 3) antes de enviar a sua soma (passo 2), o pai esperaria pela
-soma e o nó pelo offset. Se o nó recebesse as somas de prefixo dos filhos
+soma e o nó pelo offset, causando um deadlock. Se o nó recebesse as somas de prefixo dos filhos
 (passo 5) antes de lhes enviar os offsets (passo 4), os filhos esperariam
-pelo offset e o nó pelas somas de prefixo.
+pelo offset e o nó pelas somas de prefixo, originando um outro deadlock. 
+Resumindo, a ordem das ações de cada nó é crucial para evitar deadlock.
 -}
