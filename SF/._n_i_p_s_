@@ -1,0 +1,9 @@
+ltl  sanity { [] (NL == 0) }
+ltl  maxWins { [] ((nLeaders > 0) -> (leaderId == 5)) }
+ltl  agreement { <> [] (nKnow == 5) }
+ltl  termination { <> [] (inflight == 0) }
+ltl  c1 { <> ((leader[0] + leader[1] + leader[2] + leader[3] + leader[4] + leader[5]) > 0) }
+ltl  c2 { [] ((leader[0] + leader[1] + leader[2] + leader[3] + leader[4] + leader[5]) <= 1) }
+ltl  c3 { <> [] ((leader[0] + leader[1] + leader[2] + leader[3] + leader[4] + leader[5]) == 1) }
+ltl  c4 { [] ((leader[0] == 1) -> [] (leader[0] == 1)) && [] ((leader[1] == 1) -> [] (leader[1] == 1)) && [] ((leader[2] == 1) -> [] (leader[2] == 1)) &&
+         [] ((leader[3] == 1) -> [] (leader[3] == 1)) && [] ((leader[4] == 1) -> [] (leader[4] == 1)) && [] ((leader[5] == 1) -> [] (leader[5] == 1)) }

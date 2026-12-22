@@ -5,3 +5,5 @@ jackson-annotations-2.15.2.jar
 *.zip
 *.json
 node_modules/
+pan.*
+_spin*
