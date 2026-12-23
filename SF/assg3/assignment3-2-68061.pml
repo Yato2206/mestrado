@@ -42,8 +42,8 @@
     <n> é o número de processos do anel, entre 2 e 6. Por exemplo, -DN=4 verifica um anel com 4 processos.
 
   Para demonstrar o estado final inválido (processos à espera para sempre),
-  comentar a etiqueta "end:" no proctype Node e repetir o comando anterior.
-  Com a etiqueta ativa (estado deste ficheiro), a espera é declarada válida.
+  comentar a label "end:" no proctype Node e repetir o comando anterior.
+  Com a label ativa (estado deste ficheiro), a espera é declarada válida.
   */
 
 /**
@@ -129,7 +129,7 @@ inline declara_lider()
 }
 
 /**
- * Preenche ids com 1..N e baralha-o (Fisher-Yates). O "select" escolhe não
+ * Preenche ids com 1..N e baralha-o. O "select" escolhe não
  * deterministicamente a posição k e o Spin explora todas as escolhas, ou seja,
  * todas as N! atribuições. Usa as variáveis ids, i, k e tmp do processo init.
  */
@@ -174,11 +174,11 @@ byte maxId, j;
         envia(myId)                             // linha 4
     }
     /* Linhas 5-10: tratamento de cada mensagem recebida.
-     * A etiqueta "end:" declara válido o estado em que o nó espera por
+     * A label "end:" declara válido o estado em que o nó espera por
      * mensagens para sempre, pois o algoritmo não tem um passo de terminação.
-     * Se a etiqueta for comentada, o verificador de deadlocks deteta o estado como inválido.
+     * Se a label for comentada, o verificador de deadlocks deteta o estado como inválido.
      */
-end:                                            
+//end:                                            
     do
     /* atomic: a receção, o tratamento e o eventual reenvio contam como um
      * único passo. Em cada nó, o algoritmo é uma reação indivisível a uma

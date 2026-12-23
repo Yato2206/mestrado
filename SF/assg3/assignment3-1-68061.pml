@@ -82,12 +82,9 @@
  */
 #define VERIFICA_ASSERT
 
-/** Modelo com falhas: permitir falhas apenas num ponto k (0..10). */
-// #define CRASHMASK (1 << 6)
-
 /** Limite de ultrapassagens de um processo por outro, testado em C4. Default a 1 */
 #ifndef BOUND
-#define BOUND 1
+#define BOUND 1 // 2
 #endif
 
 /** Número máximo de processos que podem falhar (modelo com falhas). */
