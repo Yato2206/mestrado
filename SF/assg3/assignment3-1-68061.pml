@@ -11,24 +11,65 @@
    
   This model addresses an algorithm for the mutual exclusion problem.
 
-  Modelo Promela do algoritmo da Figura 1, em que cada processo Pi usa um
-  único registo atómico s[i], escrito apenas por ele e lido por todos.
-  O ficheiro contém dois modelos, escolhidos por SIMPLE:
+  Algoritmo original:
+
+     1 Shared variables:
+     2   s[i] an atomic register for each process i,
+     3   initially 0
+     4
+     5 Process i:
+     6 while true do
+     7
+     8     ... remainder ...
+     9
+    10     (expressing interest in entering)
+    11     s[i] := 1
+    12
+    13     (waiting)
+    14     await (forall j | s[j] < 3)
+    15     s[i] := 3
+    16     if (exists j != i | s[j] = 1)
+    17         s[i] := 2
+    18         await (exists j != i | s[j] = 4)
+    19     fi
+    20     s[i] := 4
+    21     await (forall j < i | s[j] < 2)
+    22
+    23     (entering)
+    24     ... critical section ...
+    25
+    26     (exiting)
+    27     await (forall j > i | s[j] < 2 or s[j] = 4)
+    28     s[i] := 0
+    29 od
+
+  O ficheiro contém dois modelos, escolhidos por SIMPLE (linha "#define SIMPLE"):
     SIMPLE 1 : algoritmo sem falhas;
-    SIMPLE 0 : SHUTDOWN - um processo pode, em qualquer ponto, voltar à secção não
-               crítica e parar, passando o seu registo a valer 0 (C5).
- 
-  Os testes "forall" e "exists" não são atómicos: os registos são lidos um
-  de cada vez, por ordem crescente do índice.
- 
-  Os números nos comentários antes de cada instrução são as linhas do
-  pseudocódigo. As sequências de comandos de cada verificação estão no fim
-  de cada secção de propriedades LTL.
+    SIMPLE 0 : SHUTDOWN - um processo pode, em qualquer ponto, voltar à secção
+               não crítica e parar, passando o seu registo a valer 0 (C5).
+
+  Os testes "forall" e "exists" não são atómicos: os registos são lidos um de
+  cada vez, por ordem crescente do índice. Os números nos comentários dentro
+  dos processos são as linhas do algoritmo acima.
+
+  Cada verificação reproduz-se assim:
+
+    spin -a assignment3-1-68061.pml
+    gcc -O2 -DSAFETY -DCOLLAPSE -o pan pan.c            (segurança)
+    gcc -O2 -DNFAIR=5 -DCOLLAPSE -o pan pan.c           (vivacidade)
+    ./pan -m2000000 -N <propriedade>                    (segurança)
+    ./pan -a -f -m2000000 -w26 -N <propriedade>         (vivacidade)
+
+    <propriedade> é o nome de uma das fórmulas LTL. A lista completa de comandos
+    e os resultados esperados estão no fim de cada secção de propriedades.
+
+  No modelo com falhas (SIMPLE 0), o "#define VERIFICA_ASSERT" tem de estar
+  comentado; no modelo simples (SIMPLE 1) deve estar ativo.
   */
 
 
-#define SIMPLE 0  /* Set SIMPLE to 1 for the simple model                  */
-			            /* Set SIMPLE to 0 for the model considering shutdown.   */
+#define SIMPLE 1  /* Set SIMPLE to 1 for the simple model                  */
+//#define SIMPLE 0/* Set SIMPLE to 0 for the model considering shutdown.   */
 
 #define  N  3 // number of processes      
     
@@ -39,7 +80,7 @@
  * Comentar no modelo com falhas para qualquer propriedade: aí C1 é violada
  * e o assert interromperia a procura antes de a propriedade ser avaliada.
  */
-//#define VERIFICA_ASSERT
+#define VERIFICA_ASSERT
 
 /** Modelo com falhas: permitir falhas apenas num ponto k (0..10). */
 // #define CRASHMASK (1 << 6)
@@ -213,22 +254,19 @@ int s[N];
 
 //ghost vars 
 
-/** Número de processos na secção crítica (0..N). */
-byte ncrit;
-/** Número de processos que escreveram s=1 e ainda não entraram (0..N). */
-byte ntrying;
-/** inCS[i]: Pi está na secção crítica. */
-bool inCS[N];
-/** trying[i]: Pi manifestou interesse e ainda não entrou. */
-bool trying[N];
+//ghost vars 
+byte ncrit;                     // Número de processos na secção crítica (0..N).
+byte ntrying;                   // Processos que escreveram s=1 e ainda não entraram (0..N).
+bool inCS[N];                   // inCS[i]: Pi está na secção crítica.
+bool trying[N];                 // trying[i]: Pi manifestou interesse e ainda não entrou.
+bool bad;                       // Algum processo foi ultrapassado mais de BOUND vezes.
 /**
- * ovt[i*N+j]: entradas de Pj desde que Pi manifestou interesse. Matriz N por
- * N linearizada, porque o Promela não tem vetores bidimensionais. Os valores
- * observados são no máximo 2, pelo que um byte chega.
+ * ovt[i*N+j]: entradas de Pj desde que Pi manifestou interesse.
+ *
+ * Dimensão: matriz N por N linearizada, porque o Promela não tem vetores
+ * bidimensionais. Os valores observados são no máximo 2, pelo que um byte chega.
  */
 byte ovt[N*N];
-/** Verdadeiro se algum processo foi ultrapassado mais de BOUND vezes. */
-bool bad;
 
 /**
  * Processo Pi, com i = _pid. São criadas N instâncias.
@@ -274,19 +312,24 @@ CS:
 
 /* As fórmulas estão escritas para N = 3. Cada verificação escolhe uma com -N. */
 
-/** Invariante: todos os registos estão em [0..4]. */
+// Invariante: todos os registos estão em [0..4].
 ltl range_inv    { [] (inrange(0) && inrange(1) && inrange(2)) }
-/** C1: nunca há mais do que um processo na secção crítica. */
+
+// C1: nunca há mais do que um processo na secção crítica.
 ltl c1_mutex     { [] (ncrit <= 1) }
-/** C1 com etiquetas e referências remotas (não depende das variáveis fantasma). */
+
+// C1 com etiquetas e referências remotas (não depende das variáveis fantasma).
 ltl c1_mutex_lbl { [] (!(P[0]@CS && P[1]@CS) && !(P[0]@CS && P[2]@CS) && !(P[1]@CS && P[2]@CS)) }
-/** C2: se alguém quer entrar, alguém acaba por entrar. */
+
+// C2: se alguém quer entrar, alguém acaba por entrar.
 ltl c2_nodeadlk  { [] ((ntrying > 0) -> <> (ncrit > 0 || ntrying == 0)) }
-/** C3: quem manifesta interesse acaba por entrar (um por processo). */
+
+// C3: quem manifesta interesse acaba por entrar (um por processo).
 ltl c3_starv0    { [] (trying[0] -> <> inCS[0]) }
 ltl c3_starv1    { [] (trying[1] -> <> inCS[1]) }
 ltl c3_starv2    { [] (trying[2] -> <> inCS[2]) }
-/** C4: ninguém é ultrapassado mais de BOUND vezes pelo mesmo processo. */
+
+// C4: ninguém é ultrapassado mais de BOUND vezes pelo mesmo processo.
 ltl c4_overtake  { [] !bad }
 
 /*
@@ -336,26 +379,18 @@ int s[N];
 
 //ghost vars 
 
-/** Número de processos na secção crítica (0..N). */
-byte ncrit;
-/** Número de processos interessados que ainda não entraram nem falharam. */
-byte ntrying;
-/** inCS[i]: Pi está na secção crítica. */
-bool inCS[N];
-/** trying[i]: Pi manifestou interesse e ainda não entrou. */
-bool trying[N];
-/** ovt[i*N+j]: entradas de Pj desde que Pi manifestou interesse (matriz N por N). */
+//ghost vars 
+byte ncrit;                     // Número de processos na secção crítica (0..N).
+byte ntrying;                   // Processos interessados que não entraram nem falharam.
+bool inCS[N];                   // inCS[i]: Pi está na secção crítica.
+bool trying[N];                 // trying[i]: Pi manifestou interesse e ainda não entrou.
+bool bad;                       // Algum processo foi ultrapassado mais de BOUND vezes.
+bool crashed[N];                // crashed[i]: Pi falhou.
+byte ncrashed;                  // Número de processos que falharam (0..MAXCRASH).
+bool crashInCS;                 // Cobertura: falha dentro da secção crítica.
+bool crashTrying;               // Cobertura: falha enquanto tentava entrar.
+/** ovt[i*N+j]: entradas de Pj desde que Pi manifestou interesse (ver modelo simples). */
 byte ovt[N*N];
-/** Verdadeiro se algum processo foi ultrapassado mais de BOUND vezes. */
-bool bad;
-/** crashed[i]: Pi falhou. */
-bool crashed[N];
-/** Número de processos que falharam (0..MAXCRASH). */
-byte ncrashed;
-/** Cobertura: algum processo falhou dentro da secção crítica. */
-bool crashInCS;
-/** Cobertura: algum processo falhou enquanto tentava entrar. */
-bool crashTrying;
 
 /**
  * Ponto de falha: o processo pode continuar ou falhar e parar.
@@ -443,21 +478,27 @@ halted:
 
 /** As fórmulas estão escritas para N = 3. */
 
-// Invariante: todos os registos estão em [0..4]. 
+// Invariante: todos os registos estão em [0..4].
 ltl range_inv    { [] (inrange(0) && inrange(1) && inrange(2)) }
-// C1: exclusão mútua. 
+
+// C1: exclusão mútua.
 ltl c1_mutex     { [] (ncrit <= 1) }
-// C1 com etiquetas e referências remotas. 
+
+// C1 com etiquetas e referências remotas.
 ltl c1_mutex_lbl { [] (!(P[0]@CS && P[1]@CS) && !(P[0]@CS && P[2]@CS) && !(P[1]@CS && P[2]@CS)) }
-// C2: alguém entra, ou deixa de haver interessados (todos falharam). 
+
+// C2: alguém entra, ou deixa de haver interessados (todos falharam).
 ltl c2_nodeadlk  { [] ((ntrying > 0) -> <> (ncrit > 0 || ntrying == 0)) }
-// C3: quem manifesta interesse acaba por entrar, a menos que falhe. 
+
+// C3: quem manifesta interesse acaba por entrar, a menos que falhe.
 ltl c3_starv0    { [] (trying[0] -> <> (inCS[0] || crashed[0])) }
 ltl c3_starv1    { [] (trying[1] -> <> (inCS[1] || crashed[1])) }
 ltl c3_starv2    { [] (trying[2] -> <> (inCS[2] || crashed[2])) }
-// C4: ultrapassagem limitada por BOUND. 
+
+// C4: ultrapassagem limitada por BOUND.
 ltl c4_overtake  { [] !bad }
-// Cobertura (TÊM de ser violadas): as falhas são de facto alcançáveis. 
+
+// Cobertura (TÊM de ser violadas): as falhas são de facto alcançáveis.
 ltl cov_crash_cs  { [] !crashInCS }
 ltl cov_crash_try { [] !crashTrying }
 

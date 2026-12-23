@@ -29,7 +29,7 @@
  
     spin -DN=<n> -a assignment3-2-68061.pml
     gcc -O2 -o pan pan.c
-    ./pan -a -N <propriedade>        (propriedades LTL; ver secção final)~
+    ./pan -a -N <propriedade>        (propriedades LTL; ver secção final)
 
     <n> é o número de processos do anel, entre 2 e 6. Por exemplo, -DN=4 verifica um anel com 4 processos.
     <propriedade> é o nome de uma das propriedades LTL do fim do ficheiro: c1, c2, c3, c4, maxWins, agreement, termination ou sanity.
@@ -96,6 +96,57 @@ byte inflight = 0;              // Número de mensagens enviadas e ainda não re
 byte leaderId = 0;              // Identificador do nó que se declarou líder (0 se ainda não houver).
 
 /**
+ * Regista que um nó passou a conhecer o maior identificador.
+ *
+ * @param x valor de maxId acabado de atribuir
+ */
+inline regista_conhecimento(x)
+{
+    if
+    :: x == N -> nKnow++
+    :: else
+    fi
+}
+
+/**
+ * Envia um identificador ao vizinho seguinte, pelo canal outp do nó e conta
+ * a mensagem como estando em trânsito.
+ *
+ * @param m identificador a enviar
+ */
+inline envia(m)
+{
+    inflight++;
+    outp!m
+}
+
+/** Linhas 6-7: o nó recebeu o próprio identificador e declara-se líder. */
+inline declara_lider()
+{
+    leader[pos] = 1;
+    nLeaders++;
+    leaderId = myId
+}
+
+/**
+ * Preenche ids com 1..N e baralha-o (Fisher-Yates). O "select" escolhe não
+ * deterministicamente a posição k e o Spin explora todas as escolhas, ou seja,
+ * todas as N! atribuições. Usa as variáveis ids, i, k e tmp do processo init.
+ */
+inline baralha_ids()
+{
+    for (i : 0 .. N-1) {
+        ids[i] = i + 1
+    }
+    for (i : 0 .. N-2) {
+        select (k : i .. N-1);
+        tmp = ids[i];
+        ids[i] = ids[k];
+        ids[k] = tmp
+    }
+}
+
+/**
  * Nó do anel. Todos os nós executam o mesmo algoritmo.
  *
  * @param inp   canal de entrada deste nó
@@ -111,19 +162,16 @@ proctype Node (chan inp, outp; byte myId; byte pos)
 {  
 byte maxId, j;
     /* Linhas 1-4: inicialização.
-     * atomic: junta a inicialização e o primeiro envio num único passo. Não
-     * altera o resultado, porque estas ações só tocam em estado local e em
-     * ghost variables, mas reduz o número de entrelaçamentos a explorar.
+     * atomic: junta a inicialização e o primeiro envio num único passo. Só
+     * escreve em estado deste nó e em variáveis fantasma, e termina com um
+     * envio que nunca bloqueia. Os outros nós só o observam através da
+     * mensagem.
      */
-    atomic {                                    
-        leader[pos] = 0;
-        maxId = myId;
-        if
-        :: myId == N -> nKnow++
-        :: else
-        fi;
-        inflight++;
-        outp!myId
+    atomic {
+        leader[pos] = 0;                        // linha 2
+        maxId = myId;                           // linha 3
+        regista_conhecimento(myId);
+        envia(myId)                             // linha 4
     }
     /* Linhas 5-10: tratamento de cada mensagem recebida.
      * A etiqueta "end:" declara válido o estado em que o nó espera por
@@ -132,33 +180,25 @@ byte maxId, j;
      */
 end:                                            
     do
-    :: atomic {                                 // linha 5 do algoritmo
-        /* atomic: a receção, o tratamento e o eventual reenvio contam
-            * como um único passo. Em cada nó, o algoritmo é uma reação
-            * indivisível a uma mensagem, pelo que o atomic não esconde
-            * comportamentos e só elimina entrelaçamentos irrelevantes.
-            * Não pode bloquear a meio, porque os envios nunca bloqueiam
-            * (ver o dimensionamento de q[]). Só bloqueia na receção, que
-            * é o primeiro passo.
-        */
-           inp?j;
+    /* atomic: a receção, o tratamento e o eventual reenvio contam como um
+     * único passo. Em cada nó, o algoritmo é uma reação indivisível a uma
+     * mensagem, pelo que o atomic não esconde comportamentos e só elimina
+     * entrelaçamentos irrelevantes. Não pode bloquear a meio, porque os envios
+     * nunca bloqueiam (ver o dimensionamento de q[]). Só bloqueia na receção,
+     * que é o primeiro passo.
+     */
+    :: atomic {
+           inp?j;                               // linha 5
            inflight--;
-           if                                   // linhas 6-7 do algoritmo
-           :: j == myId ->
-                  leader[pos] = 1;
-                  nLeaders++;
-                  leaderId = myId
+           if
+           :: j == myId -> declara_lider()      // linhas 6-7
            :: else
            fi;
-           if                                   // linhas 8-10 do algoritmo
-           :: j > maxId ->
-                  maxId = j;
-                  if
-                  :: maxId == N -> nKnow++
-                  :: else
-                  fi;
-                  inflight++;
-                  outp!j
+           if
+           :: j > maxId ->                      // linha 8
+                  maxId = j;                    // linha 9
+                  regista_conhecimento(maxId);
+                  envia(j)                      // linha 10
            :: else
            fi;
            j = 0                                // repõe j a 0 para reduzir o espaço de estados
@@ -184,34 +224,24 @@ active proctype Monitor ()
     init process that randomize the process numbers
     from 1 to N 
 ----------------------------------------------------------*/
+
 /**
- * Primeiro preenche ids com 1..N e depois baralha-o (Fisher-Yates). Em cada
- * passo, "select" escolhe não deterministicamente a posição k e o Spin
- * explora todas as escolhas, ou seja, todas as N! atribuições. Assim, o
+ * Cria o anel: atribui os identificadores e lança os N nós, pelo que o
  * resultado da verificação não depende da ordem de instanciação.
  *
  * Dimensão: ids tem N posições (um identificador por nó); i, k e tmp são
  * variáveis auxiliares e byte chega para valores até 6.
  *
  * atomic: a criação dos nós só começa depois de os identificadores estarem
- * atribuídos e o baralhamento não passa a ser intercalado com os nós.
- * Isto evita estados intermédios sem significado e a atribuição dos
- * identificadores continua a ser não determinística (select).
+ * atribuídos e o baralhamento não é intercalado com os nós. Isto evita estados
+ * intermédios sem significado e a atribuição continua a ser não determinística.
  */
 init {
-byte ids[N];
+    byte ids[N];
     byte i, k, tmp;
 
     atomic {
-        for (i : 0 .. N-1) {
-            ids[i] = i + 1
-        }
-        for (i : 0 .. N-2) {
-            select (k : i .. N-1);
-            tmp = ids[i];
-            ids[i] = ids[k];
-            ids[k] = tmp
-        }
+        baralha_ids();
         for (i : 0 .. N-1) {
             run Node(q[i], q[(i+1) % N], ids[i], i)
         }
