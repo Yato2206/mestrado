@@ -1,0 +1,278 @@
+% Fundamentals of Programming Languages, 2026/2027
+% Assignment 6: template for the report (.pdf)
+%
+% Compile with pdflatex (or lualatex, or Overleaf):
+%   pdflatex assignment6-template.tex
+%
+% Derivations use package bussproofs. A quick reference:
+%   \AxiomC{$A$}                 a leaf (a premise with nothing above it)
+%   \UnaryInfC{$B$}              a rule with one premise
+%   \BinaryInfC{$C$}             a rule with two premises
+%   \TrinaryInfC{$D$}            a rule with three premises
+%   \QuaternaryInfC{$E$}         a rule with four premises
+%   \RightLabel{\rn{T-App}}      the rule name, written before the inference
+%   \DisplayProof                ends the derivation and typesets it
+% Premises are pushed in order, and each inference takes the last one, two,
+% three or four premises. A side condition is a premise like any other. A
+% rule with no premises at all (an axiom, such as T-Var in the affine
+% system) is written
+%   \AxiomC{}  \RightLabel{\rn{T-Var}}  \UnaryInfC{$...$}
+% For large derivations, \scriptsize before the \AxiomC, or a
+% \begin{prooftree} ... \end{prooftree} environment, helps. You may also
+% name a subderivation, D_1 say, and write it apart.
+%
+% When you refer to the Rust programs of the assignment, use the line
+% numbers of the listings in the assignment ("line 6").
+
+\documentclass[a4paper,11pt]{article}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bussproofs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+
+% ----------------------------------------------------------------------
+% Macros: affine lambda calculus (ATTAPL, Chapter 1, lin read as aff)
+% ----------------------------------------------------------------------
+
+\newcommand{\rn}[1]{\textsc{#1}}                 % rule names
+\newcommand{\Aff}{\mathsf{aff}}                  % qualifiers
+\newcommand{\Un}{\mathsf{un}}
+\newcommand{\Bool}{\mathsf{Bool}}
+\newcommand{\String}{\mathsf{String}}
+\newcommand{\fun}[3]{#1\,(#2 \to #3)}             % q (T -> U)
+\newcommand{\prodt}[3]{#1\,(#2 * #3)}             % q (T * U)
+\newcommand{\abs}[4]{#1\,\lambda #2{:}#3.\,#4}    % q \x:T. t
+\newcommand{\pair}[3]{#1\,\langle #2, #3\rangle}  % q <t, u>
+\newcommand{\decl}[3]{#1 \vdash #2 : #3}          % typing
+\newcommand{\csplit}[3]{#1 = #2 \circ #3}         % context split
+
+% ----------------------------------------------------------------------
+% Macros: accessors and schemas (Exercise 11). Add your own
+% ----------------------------------------------------------------------
+
+\newcommand{\acc}[1]{\mathbf{#1}}                 % \acc{map}, \acc{end}
+\newcommand{\sch}[1]{\mathsf{#1}}                 % \sch{array}, \sch{string}
+\newcommand{\conf}[3]{#1 : #2 \Rightarrow #3}     % a : S => S'
+
+% ----------------------------------------------------------------------
+% Rust listings
+% ----------------------------------------------------------------------
+
+\lstdefinelanguage{rust}{
+  keywords={as, break, const, continue, crate, else, enum, false, fn, for,
+    if, impl, in, let, loop, match, mod, move, mut, pub, ref, return, self,
+    Self, static, struct, super, trait, true, type, unsafe, use, where,
+    while},
+  sensitive=true,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  string=[b]",
+}
+\lstset{
+  language=rust,
+  basicstyle=\small\ttfamily,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray}\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  numbers=left,                          % line numbers, to refer to
+  numberstyle=\footnotesize\color{gray},
+  numbersep=8pt,
+}
+
+\theoremstyle{definition}
+\newtheorem{lemma}{Lemma}
+
+\title{Fundamentals of Programming Languages\\
+  Assignment 6: Affine Types and Message-passing Concurrency in Rust}
+\author{Student number --- Name}  % <-- fill in
+\date{}
+
+\begin{document}
+\maketitle
+
+% ======================================================================
+\section*{Reference: some rules of the affine type system}
+% ======================================================================
+
+% The rules of ATTAPL, Figures 1-4 and 1-5, with lin read as aff, where
+% T-Var and T-Bool do not require the rest of the context to be
+% unrestricted. Only some of the rules are here. They also serve as
+% examples of bussproofs; copy them into your derivations. You may delete
+% this section.
+
+\paragraph{Context split (Figure 1-4).}
+
+\begin{center}
+  \AxiomC{}
+  \RightLabel{\rn{M-Empty}}
+  \UnaryInfC{$\csplit{\emptyset}{\emptyset}{\emptyset}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Un}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Un\,P}
+    {(\Gamma_1, x{:}\Un\,P)}{(\Gamma_2, x{:}\Un\,P)}$}
+  \DisplayProof
+  \\[2ex]
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Lin1}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Aff\,P}{(\Gamma_1, x{:}\Aff\,P)}{\Gamma_2}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$\csplit{\Gamma}{\Gamma_1}{\Gamma_2}$}
+  \RightLabel{\rn{M-Lin2}}
+  \UnaryInfC{$\csplit{\Gamma, x{:}\Aff\,P}{\Gamma_1}{(\Gamma_2, x{:}\Aff\,P)}$}
+  \DisplayProof
+\end{center}
+
+\paragraph{Typing (Figure 1-5, affine axioms).}
+
+\begin{center}
+  \AxiomC{}
+  \RightLabel{\rn{T-Var}}
+  \UnaryInfC{$\decl{\Gamma_1, x{:}T, \Gamma_2}{x}{T}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{}
+  \RightLabel{\rn{T-Bool}}
+  \UnaryInfC{$\decl{\Gamma}{q\,b}{q\,\Bool}$}
+  \DisplayProof
+  \\[2ex]
+  \AxiomC{$q(\Gamma)$}
+  \AxiomC{$\decl{\Gamma, x{:}T_1}{t_2}{T_2}$}
+  \RightLabel{\rn{T-Abs}}
+  \BinaryInfC{$\decl{\Gamma}{\abs{q}{x}{T_1}{t_2}}{\fun{q}{T_1}{T_2}}$}
+  \DisplayProof
+  \qquad
+  \AxiomC{$\decl{\Gamma_1}{t_1}{\fun{q}{T_{11}}{T_{12}}}$}
+  \AxiomC{$\decl{\Gamma_2}{t_2}{T_{11}}$}
+  \RightLabel{\rn{T-App}}
+  \BinaryInfC{$\decl{\Gamma_1 \circ \Gamma_2}{t_1\,t_2}{T_{12}}$}
+  \DisplayProof
+  \\[2ex]
+  \AxiomC{$\decl{\Gamma_1}{t_1}{T_1}$}
+  \AxiomC{$\decl{\Gamma_2}{t_2}{T_2}$}
+  \AxiomC{$q(T_1)$}
+  \AxiomC{$q(T_2)$}
+  \RightLabel{\rn{T-Pair}}
+  \QuaternaryInfC{$\decl{\Gamma_1 \circ \Gamma_2}{\pair{q}{t_1}{t_2}}
+    {\prodt{q}{T_1}{T_2}}$}
+  \DisplayProof
+\end{center}
+
+\paragraph{An example derivation.} The affine function that discards its
+argument, in a context with an affine string.
+
+\begin{prooftree}
+  \AxiomC{$\Aff(s{:}\Aff\,\String)$}
+  \AxiomC{}
+  \RightLabel{\rn{T-Bool}}
+  \UnaryInfC{$\decl{s{:}\Aff\,\String, x{:}\Aff\,\Bool}{\Un\,\mathsf{true}}
+    {\Un\,\Bool}$}
+  \RightLabel{\rn{T-Abs}}
+  \BinaryInfC{$\decl{s{:}\Aff\,\String}
+    {\abs{\Aff}{x}{\Aff\,\Bool}{\Un\,\mathsf{true}}}
+    {\fun{\Aff}{\Aff\,\Bool}{\Un\,\Bool}}$}
+\end{prooftree}
+
+\paragraph{An example Rust listing.} Lines are numbered, so that the text
+can refer to them: line 3 moves the string from \lstinline|s1| to
+\lstinline|s2|, and line 4 could not use \lstinline|s1|.
+
+\begin{lstlisting}
+fn main() {
+    let s1 = String::from("hello");
+    let s2 = s1;
+    println!("{s2}");
+}
+\end{lstlisting}
+
+% ======================================================================
+\section*{1. Affine Types and Rust}
+% ======================================================================
+
+\subsection*{Exercise 1}
+
+% (a) Affine Weakening: a proof, or a counterexample and the rule
+% responsible. (b) A derivation of the term in context s : aff String, the
+% axiom that discards s, and why your answer to (a) does not apply.
+
+\subsection*{Exercise 2}
+
+% (a) The property of Contraction and a counterexample. (b) What could go
+% wrong at run time if Rust accepted the program.
+
+\subsection*{Exercise 3}
+
+% (a) Why Person cannot implement Copy, and the premises that play the same
+% role in ATTAPL. (b) The line that Rust rejects, and why. (c) The
+% corrected line and its cost at run time.
+
+\subsection*{Exercise 4}
+
+% (a) Why Rust accepts f and rejects g, with rule T-If. (b) Where the
+% memory of s is freed. (c) Function f with explicit drops. (d) Why the
+% program is safe, and the program without mut.
+
+\subsection*{Exercise 5}
+
+% (a) Why the program prints Err(RecvError). (b) What a linear type system
+% would reject, and what the main thread would be sure of. (c) The program
+% with std::mem::forget. (d) Why Sender cannot implement Copy.
+
+% ======================================================================
+\section*{2. Message-passing JSON in Rust}
+% ======================================================================
+
+\subsection*{The encoding of the protocol (Exercise 7)}
+
+% Your Rust types for the protocol, and how they encode it. For example:
+%
+% \begin{lstlisting}
+% enum JsonC {
+%     ...
+% }
+% \end{lstlisting}
+
+\subsection*{Major decisions}
+
+% The representation of JSON values, schemas and accessors, how eval
+% avoids building values in memory, how it stops reading, and anything else
+% worth explaining.
+
+\subsection*{The rules for accessors and schemas (Exercise 11)}
+
+% One rule per form of accessor. For example, a rule for end:
+%
+% \begin{center}
+%   \AxiomC{}
+%   \RightLabel{\rn{A-End}}
+%   \UnaryInfC{$\conf{\acc{end}}{S}{S}$}
+%   \DisplayProof
+% \end{center}
+
+\subsection*{What the Rust compiler checks}
+
+% Which properties of the protocol of Exercise 7 does the Rust compiler
+% check for your program, and which does it not? Relate your answer to
+% Exercise 5.
+
+\subsection*{Running the solution}
+
+% How to run your solution on the values, schemas and accessors you
+% provide (cargo run, cargo test, ...).
+
+\subsection*{Difficulties}
+
+% The major difficulties you have faced.
+
+\end{document}
+
+%%% Local Variables:
+%%% mode: LaTeX
+%%% TeX-master: t
+%%% End:
