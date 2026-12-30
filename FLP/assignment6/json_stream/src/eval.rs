@@ -1,6 +1,6 @@
 // exercise 12
 
-// Every `recv` below is matched with `let ... else { return }`. The failing
+// No `recv` below is unwrapped: a failing `recv` ends the function. The failing
 // branches cannot happen when the requirement of `eval` holds: the producer
 // sends the whole protocol (so `recv` does not fail), and the value conforms
 // to a schema that the accessor was checked against (so it has the expected
@@ -8,15 +8,15 @@
 //
 // A `send` fails only if the consumer of the result dropped its receiver, that
 // is, it does not want that part of the result.
- 
-use std::sync::mpsc::{Receiver, Sender, channel};
- 
+
+use std::sync::mpsc::{self, channel};
+
 use crate::accessor::Accessor;
 use crate::channel::{ElemsC, FieldsC, JsonC};
- 
+
 // Requires: check(accessor, s) == Ok(_), for a schema s
 // to which the value read from receiver conforms
-pub fn eval(accessor: &Accessor, receiver: Receiver<JsonC>, sender: Sender<JsonC>) {
+pub fn eval(accessor: &Accessor, receiver: mpsc::Receiver<JsonC>, sender: mpsc::Sender<JsonC>) {
     match accessor {
         Accessor::End => copy(receiver, sender),
         Accessor::Field(wanted, next) => {
@@ -66,9 +66,9 @@ pub fn eval(accessor: &Accessor, receiver: Receiver<JsonC>, sender: Sender<JsonC
         }
     }
 }
- 
+
 /// Streams the value read from `receiver`, unchanged, on `sender`.
-fn copy(receiver: Receiver<JsonC>, sender: Sender<JsonC>) {
+fn copy(receiver: mpsc::Receiver<JsonC>, sender: mpsc::Sender<JsonC>) {
     // Cannot fail: the producer sends the whole value.
     let Ok(message) = receiver.recv() else {
         return;
@@ -85,39 +85,21 @@ fn copy(receiver: Receiver<JsonC>, sender: Sender<JsonC>) {
             }
             for_elements(rest, result, copy);
         }
-        JsonC::Object(mut rest) => {
-            let (mut result, result_receiver) = channel();
+        JsonC::Object(rest) => {
+            let (result, result_receiver) = channel();
             if sender.send(JsonC::Object(result_receiver)).is_err() {
                 return discard(Unread::Fields(rest));
             }
-            loop {
-                match rest.recv() {
-                    Ok(FieldsC::Cons(name, head, tail)) => {
-                        let (result_head, head_receiver) = channel();
-                        let (result_tail, tail_receiver) = channel();
-                        let message = FieldsC::Cons(name, head_receiver, tail_receiver);
-                        if result.send(message).is_err() {
-                            discard(Unread::Json(head));
-                            return discard(Unread::Fields(tail));
-                        }
-                        copy(head, result_head);
-                        rest = tail;
-                        result = result_tail;
-                    }
-                    Ok(FieldsC::Nil) => return drop(result.send(FieldsC::Nil)),
-                    // Cannot happen: the producer sends the whole object.
-                    Err(_) => return,
-                }
-            }
+            for_fields(rest, result, copy);
         }
     }
 }
- 
+
 /// Streams an array on `result`, obtaining each element with `element`.
 fn for_elements(
-    mut rest: Receiver<ElemsC>,
-    mut result: Sender<ElemsC>,
-    element: impl Fn(Receiver<JsonC>, Sender<JsonC>),
+    mut rest: mpsc::Receiver<ElemsC>,
+    mut result: mpsc::Sender<ElemsC>,
+    element: impl Fn(mpsc::Receiver<JsonC>, mpsc::Sender<JsonC>),
 ) {
     loop {
         match rest.recv() {
@@ -139,14 +121,41 @@ fn for_elements(
         }
     }
 }
- 
+
+/// Streams an object on `result`, obtaining each value with `field`.
+fn for_fields(
+    mut rest: mpsc::Receiver<FieldsC>,
+    mut result: mpsc::Sender<FieldsC>,
+    field: impl Fn(mpsc::Receiver<JsonC>, mpsc::Sender<JsonC>),
+) {
+    loop {
+        match rest.recv() {
+            Ok(FieldsC::Cons(name, head, tail)) => {
+                let (result_head, head_receiver) = channel();
+                let (result_tail, tail_receiver) = channel();
+                let message = FieldsC::Cons(name, head_receiver, tail_receiver);
+                if result.send(message).is_err() {
+                    discard(Unread::Json(head));
+                    return discard(Unread::Fields(tail));
+                }
+                field(head, result_head);
+                rest = tail;
+                result = result_tail;
+            }
+            Ok(FieldsC::Nil) => return drop(result.send(FieldsC::Nil)),
+            // Cannot happen: the producer sends the whole object.
+            Err(_) => return,
+        }
+    }
+}
+
 /// A part of the input that is not needed.
 enum Unread {
-    Json(Receiver<JsonC>),
-    Elems(Receiver<ElemsC>),
-    Fields(Receiver<FieldsC>),
+    Json(mpsc::Receiver<JsonC>),
+    Elems(mpsc::Receiver<ElemsC>),
+    Fields(mpsc::Receiver<FieldsC>),
 }
- 
+
 /// Drops a part of the input. A producer may be far ahead, leaving a long chain
 /// of receivers inside queued messages; dropping the first one would drop the
 /// others recursively and overflow the stack. So we take apart, with a loop,
@@ -175,20 +184,20 @@ fn discard(part: Unread) {
         }
     }
 }
- 
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::json::Json;
     use crate::serialise_deserialise::{deserialise, serialise};
     use crate::{example, object, string};
-    use std::thread;
     use Accessor::{End, Field, Index, Map};
- 
+    use std::thread;
+
     fn field(name: &str, a: Accessor) -> Accessor {
         Field(name.to_string(), Box::new(a))
     }
- 
+
     fn run(a: &Accessor, v: &Json) -> Json {
         let (sender, receiver) = channel();
         let (result, result_receiver) = channel();
@@ -198,7 +207,7 @@ mod tests {
             deserialise(result_receiver)
         })
     }
- 
+
     #[test]
     fn assignment_examples() {
         let profiles = |a| field("socialProfiles", a);
@@ -208,14 +217,14 @@ mod tests {
             ("link", string("https://twitter.com")),
         ]);
         assert_eq!(run(&first, &example()), twitter);
- 
+
         let names = profiles(Map(Box::new(field("name", End))));
         let expected = Json::Array(vec![string("Twitter"), string("Facebook")]);
         assert_eq!(run(&names, &example()), expected);
- 
+
         assert_eq!(run(&End, &example()), example());
     }
- 
+
     /// After finding the entry, eval neither waits for nor accepts more.
     #[test]
     fn reads_only_what_it_needs() {
@@ -227,28 +236,30 @@ mod tests {
         let message = FieldsC::Cons("a".to_string(), head_receiver, tail_receiver);
         fields.send(message).unwrap();
         head.send(JsonC::Null).unwrap();
- 
+
         // Nothing is ever sent on `tail`: reading it would block for ever.
         let (result, result_receiver) = channel();
         eval(&field("a", End), receiver, result);
         assert_eq!(deserialise(result_receiver), Json::Null);
         assert!(tail.send(FieldsC::Nil).is_err());
     }
- 
+
     /// The first element of the result is out before the input is complete.
     #[test]
     fn streams_the_result() {
         let (sender, receiver) = channel();
         let (result, result_receiver) = channel();
         let worker = thread::spawn(move || eval(&Map(Box::new(End)), receiver, result));
- 
+
         let (elems, elems_receiver) = channel();
         let (head, head_receiver) = channel();
         let (tail, tail_receiver) = channel();
         sender.send(JsonC::Array(elems_receiver)).unwrap();
-        elems.send(ElemsC::Cons(head_receiver, tail_receiver)).unwrap();
+        elems
+            .send(ElemsC::Cons(head_receiver, tail_receiver))
+            .unwrap();
         head.send(JsonC::Bool(true)).unwrap();
- 
+
         let Ok(JsonC::Array(out)) = result_receiver.recv() else {
             panic!("expected an array");
         };
@@ -256,12 +267,12 @@ mod tests {
             panic!("expected an element");
         };
         assert!(matches!(out_head.recv(), Ok(JsonC::Bool(true))));
- 
+
         tail.send(ElemsC::Nil).unwrap();
         assert!(matches!(out_tail.recv(), Ok(ElemsC::Nil)));
         worker.join().unwrap();
     }
- 
+
     /// Skipping long parts that are already queued does not overflow the stack.
     #[test]
     fn skips_long_queued_parts() {
@@ -275,7 +286,7 @@ mod tests {
             assert_eq!(deserialise(result_receiver), Json::Null);
         }
     }
- 
+
     /// Many runs, to exercise different interleavings of the threads.
     #[test]
     fn repeated_runs() {

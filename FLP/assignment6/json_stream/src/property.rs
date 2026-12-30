@@ -1,14 +1,14 @@
 // Exercise 14: if a : S => S' and v conforms to S, then pipe returns the same
 // value as the in-memory evaluation, and that value conforms to S'.
- 
+
 use std::collections::BTreeMap;
- 
+
 use crate::accessor::Accessor;
 use crate::check::check;
 use crate::json::Json;
 use crate::pipe::pipe;
 use crate::schema::{Schema, conforms};
- 
+
 /// Evaluates an accessor on an in-memory value. None if it does not apply.
 fn evaluate(accessor: &Accessor, value: &Json) -> Option<Json> {
     match (accessor, value) {
@@ -22,10 +22,10 @@ fn evaluate(accessor: &Accessor, value: &Json) -> Option<Json> {
         _ => None,
     }
 }
- 
+
 /// A pseudo-random generator (xorshift), so that failures can be repeated.
 struct Random(u64);
- 
+
 impl Random {
     /// A number from 0 to n - 1.
     fn below(&mut self, n: u64) -> u64 {
@@ -34,7 +34,7 @@ impl Random {
         self.0 ^= self.0 << 17;
         self.0 % n
     }
- 
+
     /// A schema with at most `depth` levels of arrays and objects.
     fn schema(&mut self, depth: u32) -> Schema {
         match self.below(if depth == 0 { 4 } else { 8 }) {
@@ -50,7 +50,7 @@ impl Random {
             ),
         }
     }
- 
+
     /// A value that conforms to `schema`, sometimes with more elements or
     /// entries than the schema asks for.
     fn value(&mut self, schema: &Schema) -> Json {
@@ -76,7 +76,7 @@ impl Random {
             }
         }
     }
- 
+
     /// An accessor that conforms to `schema`.
     fn accessor(&mut self, schema: &Schema) -> Accessor {
         if self.below(4) == 0 {
@@ -99,7 +99,7 @@ impl Random {
             _ => Accessor::End,
         }
     }
- 
+
     /// Any accessor, which may or may not conform to a given schema.
     fn any_accessor(&mut self, depth: u32) -> Accessor {
         match self.below(if depth == 0 { 1 } else { 4 }) {
@@ -108,12 +108,15 @@ impl Random {
                 format!("k{}", self.below(3)),
                 Box::new(self.any_accessor(depth - 1)),
             ),
-            2 => Accessor::Index(self.below(3) as usize, Box::new(self.any_accessor(depth - 1))),
+            2 => Accessor::Index(
+                self.below(3) as usize,
+                Box::new(self.any_accessor(depth - 1)),
+            ),
             _ => Accessor::Map(Box::new(self.any_accessor(depth - 1))),
         }
     }
 }
- 
+
 /// The property of the exercise. If `a` does not conform to `s`, pipe must
 /// return the error of check. Returns whether `a` conforms.
 fn property(a: &Accessor, s: &Schema, v: Json) -> bool {
@@ -131,7 +134,7 @@ fn property(a: &Accessor, s: &Schema, v: Json) -> bool {
         }
     }
 }
- 
+
 #[test]
 fn conforming_accessors() {
     let mut random = Random(14);
@@ -139,10 +142,10 @@ fn conforming_accessors() {
         let s = random.schema(4);
         let v = random.value(&s);
         let a = random.accessor(&s);
-        assert_eq!(property(&a, &s, v), true);
+        assert!(property(&a, &s, v), "{a:?} : {s:?}");
     }
 }
- 
+
 #[test]
 fn arbitrary_accessors() {
     let mut random = Random(2026);
@@ -157,7 +160,7 @@ fn arbitrary_accessors() {
     // Both cases of the property were exercised.
     assert!(conforming > 100 && total - conforming > 100, "{conforming}");
 }
- 
+
 fn nodes(value: &Json) -> usize {
     1 + match value {
         Json::Array(elements) => elements.iter().map(nodes).sum(),
@@ -165,14 +168,17 @@ fn nodes(value: &Json) -> usize {
         _ => 0,
     }
 }
- 
+
 #[test]
 fn large_value() {
     let s = Schema::Array(
         Box::new(Schema::Object(
             [
                 ("id".to_string(), Schema::Number),
-                ("tags".to_string(), Schema::Array(Box::new(Schema::String), 2)),
+                (
+                    "tags".to_string(),
+                    Schema::Array(Box::new(Schema::String), 2),
+                ),
             ]
             .into(),
         )),
@@ -181,19 +187,22 @@ fn large_value() {
     let mut random = Random(7);
     let v = random.value(&s);
     assert!(nodes(&v) > 400_000);
- 
+
     let field = |name: &str, a| Accessor::Field(name.to_string(), Box::new(a));
     let end = || Accessor::End;
-    for a in [
-        end(),
-        Accessor::Map(Box::new(field("id", end()))),
-        Accessor::Map(Box::new(field("tags", Accessor::Index(1, Box::new(end()))))),
-        Accessor::Index(0, Box::new(field("tags", end()))),
-        Accessor::Index(99_999, Box::new(end())),
+    for (a, conforming) in [
+        (end(), true),
+        (Accessor::Map(Box::new(field("id", end()))), true),
+        (
+            Accessor::Map(Box::new(field("tags", Accessor::Index(1, Box::new(end()))))),
+            true,
+        ),
+        (Accessor::Index(0, Box::new(field("tags", end()))), true),
+        (Accessor::Index(99_999, Box::new(end())), true),
         // These two do not conform.
-        Accessor::Index(100_000, Box::new(end())),
-        field("id", end()),
+        (Accessor::Index(100_000, Box::new(end())), false),
+        (field("id", end()), false),
     ] {
-        property(&a, &s, v.clone());
+        assert_eq!(property(&a, &s, v.clone()), conforming, "{a:?}");
     }
 }

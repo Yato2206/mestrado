@@ -2,15 +2,16 @@
 
 // Arrays and objects are traversed with a loop, so the recursion depth grows
 // with the nesting of a value, not with the length of its arrays.
- 
+
 use std::collections::BTreeMap;
 use std::sync::mpsc;
- 
+
 use crate::channel::{ElemsC, FieldsC, JsonC};
 use crate::json::Json;
- 
+
 /// Streams `value` on `sender`. A consumer may drop a receiver to skip part
 /// of the value (see `eval`). A send that fails means that nobody wants that
+/// part of the value, so `serialise` stops there instead of panicking.
 pub fn serialise(value: &Json, sender: mpsc::Sender<JsonC>) {
     // The result of the last send of each branch is ignored on purpose.
     match value {
@@ -58,7 +59,7 @@ pub fn serialise(value: &Json, sender: mpsc::Sender<JsonC>) {
         }
     }
 }
- 
+
 /// Reads a value from `receiver`. Panics if the sending side stops before the
 /// end of the protocol.
 pub fn deserialise(receiver: mpsc::Receiver<JsonC>) -> Json {
@@ -85,13 +86,13 @@ pub fn deserialise(receiver: mpsc::Receiver<JsonC>) -> Json {
         }
     }
 }
- 
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{example, object, string};
     use std::thread;
- 
+
     /// The property: serialising and deserialising in parallel recovers `v`.
     fn assert_round_trip(v: &Json) {
         let (sender, receiver) = mpsc::channel();
@@ -101,7 +102,7 @@ mod tests {
         });
         assert_eq!(&received, v);
     }
- 
+
     #[test]
     fn basic_values() {
         for v in [
@@ -115,7 +116,7 @@ mod tests {
             assert_round_trip(&v);
         }
     }
- 
+
     #[test]
     fn empty_and_nested_containers() {
         let empty_array = Json::Array(vec![]);
@@ -128,18 +129,18 @@ mod tests {
             Json::Array(vec![Json::Null]),
         ]));
     }
- 
+
     #[test]
     fn assignment_example() {
         assert_round_trip(&example());
     }
- 
+
     #[test]
     fn long_array() {
         let elements = (0..100_000).map(|i| Json::Number(i.into())).collect();
         assert_round_trip(&Json::Array(elements));
     }
- 
+
     /// A small pseudo-random generator (xorshift), to avoid dependencies.
     fn next(seed: &mut u64) -> u64 {
         *seed ^= *seed << 13;
@@ -147,13 +148,13 @@ mod tests {
         *seed ^= *seed << 17;
         *seed
     }
- 
+
     /// A random value with at most `depth` levels of arrays and objects.
     fn random_json(seed: &mut u64, depth: u32) -> Json {
         let kinds = if depth == 0 { 4 } else { 6 };
         match next(seed) % kinds {
             0 => Json::Null,
-            1 => Json::Bool(next(seed) % 2 == 0),
+            1 => Json::Bool(next(seed) & 1 == 0),
             2 => Json::Number((next(seed) % 1000) as f64 / 8.0),
             3 => Json::String(format!("s{}", next(seed) % 100)),
             4 => Json::Array(
@@ -168,7 +169,7 @@ mod tests {
             ),
         }
     }
- 
+
     #[test]
     fn random_values() {
         let mut seed = 0x2026;
