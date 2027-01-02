@@ -10,18 +10,18 @@ use crate::json::Json;
 use crate::schema::{Schema, conforms};
 use crate::serialise_deserialise::{deserialise, serialise};
 
-/// Stack of each of the three threads. `serialise`, `deserialise` and `eval`
-/// recurse on the nesting of a value (not on the length of its arrays), and so
-/// does the drop of a `Json` value. A spawned thread has 2 MB by default, which
-/// a value nested about 2,000 levels deep overflows: the process aborts (the
-/// remark on recursion depth of example tree_exchange). Besides, `eval` takes
-/// apart the queued input that it skips, but the serialiser may queue more just
-/// before a receiver is dropped, and that drop is recursive too. A large stack
-/// gives room for both; the operating system commits only the part it uses.
+// Stack of each of the three threads. `serialise`, `deserialise` and `eval`
+// recurse on the nesting of a value (not on the length of its arrays), and so
+// does the drop of a `Json` value. A spawned thread has 2 MB by default, which
+// a value nested about few thousand levels deep overflows: the process aborts (the
+// remark on recursion depth of example tree_exchange). Besides, `eval` takes
+// apart the queued input that it skips, but the serialiser may queue more just
+// before a receiver is dropped, and that drop is recursive too. A large stack
+// gives room for both. The operating system commits only the part it uses.
 const STACK: usize = 64 * 1024 * 1024;
 
-/// Starts a scoped thread with a stack of `STACK` bytes. Failing to start it is
-/// an error of `pipe`, not a panic.
+// Starts a scoped thread with a stack of `STACK` bytes. Failing to start it is
+// an error of `pipe`, not a panic.
 fn spawn<'scope, 'env, T: Send + 'scope>(
     scope: &'scope thread::Scope<'scope, 'env>,
     what: &str,
@@ -33,10 +33,11 @@ fn spawn<'scope, 'env, T: Send + 'scope>(
         .map_err(|e| format!("cannot start the {what}: {e}"))
 }
 
-/// Checks that `accessor` conforms to `schema` and that `value` conforms to
-/// `schema`; if so, evaluates `accessor` on `value`. Three threads, connected
-/// by JSON channels, serialise the value, evaluate the accessor on the stream,
-/// and deserialise the result. No thread builds the intermediate values.
+// Checks that `accessor` conforms to `schema` and that `value` conforms to
+// `schema`. If so, evaluates `accessor` on `value`. Three threads, connected
+// by JSON channels, serialise the value, evaluate the accessor on the stream,
+// and deserialise the result. No thread builds the intermediate values 
+// (only the final result is built).
 pub fn pipe(accessor: &Accessor, schema: &Schema, value: Json) -> Result<Json, String> {
     check(accessor, schema)?;
     if !conforms(&value, schema) {
@@ -75,8 +76,8 @@ mod tests {
         assert!(pipe(&End, &schema, Json::Array(vec![])).is_err());
     }
 
-    /// The evaluator stops at the start of a long value, while the serialiser
-    /// is still running. A panic in any thread would fail the test.
+    // The evaluator stops at the start of a long value, while the serialiser
+    // is still running. A panic in any thread would fail the test.
     #[test]
     fn stops_early_without_panic() {
         let long = Json::Array(vec![Json::Null; 100_000]);
@@ -106,9 +107,9 @@ mod tests {
         assert_eq!(pipe(&a, &schema, value), Ok(Json::Null));
     }
 
-    /// A value nested 10,000 levels deep overflowed the 2 MB stack of the
-    /// serialiser and of the deserialiser. The test runs in a thread with a
-    /// large stack, for building, checking and dropping the value.
+    // A value nested 10,000 levels deep overflowed the 2 MB stack of the
+    // serialiser and of the deserialiser. The test runs in a thread with a
+    // large stack, for building, checking and dropping the value.
     #[test]
     fn deeply_nested_value() {
         const DEPTH: usize = 10_000;

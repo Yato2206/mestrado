@@ -1,12 +1,12 @@
 // exercise 7
 
-// The protocol of Exercise 7. Each enum is the one message that a channel
+// The protocol of Exercise 7: each enum is the one message that a channel
 // carries. The Receiver ends inside it carry the rest of the protocol.
 
 use std::sync::mpsc;
 
-/// type JsonC = +{ Null: Skip, Bool: !Bool, Number: !Float,
-///                 String: !String, Array: ElemsC, Object: FieldsC }
+// type JsonC = +{ Null: Skip, Bool: !Bool, Number: !Float,
+//                 String: !String, Array: ElemsC, Object: FieldsC }
 pub enum JsonC {
     Null,
     Bool(bool),
@@ -16,17 +16,17 @@ pub enum JsonC {
     Object(mpsc::Receiver<FieldsC>),
 }
 
-/// type ElemsC = +{ Nil: Skip, Cons: JsonC ; ElemsC }
+// type ElemsC = +{ Nil: Skip, Cons: JsonC ; ElemsC }
 pub enum ElemsC {
     Nil,
-    /// The first element, then the remaining elements.
+    // The first element, then the remaining elements.
     Cons(mpsc::Receiver<JsonC>, mpsc::Receiver<ElemsC>),
 }
 
-/// type FieldsC = +{ Nil: Skip, Cons: !String ; JsonC ; FieldsC }
+// type FieldsC = +{ Nil: Skip, Cons: !String ; JsonC ; FieldsC }
 pub enum FieldsC {
     Nil,
-    /// The name and value of the first field, then the remaining fields.
+    // The name and value of the first field, then the remaining fields.
     Cons(String, mpsc::Receiver<JsonC>, mpsc::Receiver<FieldsC>),
 }
 
@@ -34,7 +34,7 @@ pub enum FieldsC {
 mod tests {
     use super::*;
 
-    /// Streams [true] by hand and reads it back.
+    // Streams [true] by hand and reads it back.
     #[test]
     fn one_element_array() {
         let (tx, rx) = mpsc::channel();

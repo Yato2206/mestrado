@@ -26,7 +26,7 @@ fn object<const N: usize>(fields: [(&str, Json); N]) -> Json {
     Json::Object(fields.map(|(k, v)| (k.to_string(), v)).into())
 }
  
-/// The value of the assignment.
+// The value of the assignment.
 fn example() -> Json {
     object([
         ("name", string("Jason Ray")),

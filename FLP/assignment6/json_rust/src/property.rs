@@ -9,7 +9,7 @@ use crate::json::Json;
 use crate::pipe::pipe;
 use crate::schema::{Schema, conforms};
 
-/// Evaluates an accessor on an in-memory value. None if it does not apply.
+// Evaluates an accessor on an in-memory value. None if it does not apply.
 fn evaluate(accessor: &Accessor, value: &Json) -> Option<Json> {
     match (accessor, value) {
         (Accessor::End, v) => Some(v.clone()),
@@ -23,11 +23,11 @@ fn evaluate(accessor: &Accessor, value: &Json) -> Option<Json> {
     }
 }
 
-/// A pseudo-random generator (xorshift), so that failures can be repeated.
+// A pseudo-random generator (xorshift), so that failures can be repeated.
 struct Random(u64);
 
 impl Random {
-    /// A number from 0 to n - 1.
+    // A number from 0 to n - 1.
     fn below(&mut self, n: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -35,7 +35,7 @@ impl Random {
         self.0 % n
     }
 
-    /// A schema with at most `depth` levels of arrays and objects.
+    // A schema with at most `depth` levels of arrays and objects.
     fn schema(&mut self, depth: u32) -> Schema {
         match self.below(if depth == 0 { 4 } else { 8 }) {
             0 => Schema::Null,
@@ -51,8 +51,8 @@ impl Random {
         }
     }
 
-    /// A value that conforms to `schema`, sometimes with more elements or
-    /// entries than the schema asks for.
+    // A value that conforms to `schema`, sometimes with more elements or
+    // entries than the schema asks for.
     fn value(&mut self, schema: &Schema) -> Json {
         match schema {
             Schema::Null => Json::Null,
@@ -77,7 +77,7 @@ impl Random {
         }
     }
 
-    /// An accessor that conforms to `schema`.
+    // An accessor that conforms to `schema`.
     fn accessor(&mut self, schema: &Schema) -> Accessor {
         if self.below(4) == 0 {
             return Accessor::End;
@@ -100,7 +100,7 @@ impl Random {
         }
     }
 
-    /// Any accessor, which may or may not conform to a given schema.
+    // Any accessor, which may or may not conform to a given schema.
     fn any_accessor(&mut self, depth: u32) -> Accessor {
         match self.below(if depth == 0 { 1 } else { 4 }) {
             0 => Accessor::End,
@@ -117,8 +117,8 @@ impl Random {
     }
 }
 
-/// The property of the exercise. If `a` does not conform to `s`, pipe must
-/// return the error of check. Returns whether `a` conforms.
+// The property of the exercise. If `a` does not conform to `s`, pipe must
+// return the error of check. Returns whether `a` conforms.
 fn property(a: &Accessor, s: &Schema, v: Json) -> bool {
     assert!(conforms(&v, s), "bad generator: {v:?} : {s:?}");
     match check(a, s) {

@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 pub enum Json {
     Null,
     Bool(bool),
-    /// NaN and the infinities are not JSON numbers.
+    // NaN and the infinities are not JSON numbers.
     Number(f64),
     String(String),
     Array(Vec<Json>),
-    /// Keys are pairwise distinct and their order is irrelevant.
+    // Keys are pairwise distinct and their order is irrelevant.
     Object(BTreeMap<String, Json>),
 }

@@ -8,3 +8,7 @@ node_modules/
 pan*
 _spin*
 *.trail
+*.exe
+*.pdb
+target
+*rcgu.o

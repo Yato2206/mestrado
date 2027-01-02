@@ -9,9 +9,10 @@ use std::sync::mpsc;
 use crate::channel::{ElemsC, FieldsC, JsonC};
 use crate::json::Json;
 
-/// Streams `value` on `sender`. A consumer may drop a receiver to skip part
-/// of the value (see `eval`). A send that fails means that nobody wants that
-/// part of the value, so `serialise` stops there instead of panicking.
+// Streams `value` on `sender`. A consumer may drop a receiver to skip part
+// of the value. A failed send means that nobody wants that part, so
+// `serialise` stops streaming it and carries on with the rest, instead of
+// panicking.
 pub fn serialise(value: &Json, sender: mpsc::Sender<JsonC>) {
     // The result of the last send of each branch is ignored on purpose.
     match value {
@@ -60,8 +61,8 @@ pub fn serialise(value: &Json, sender: mpsc::Sender<JsonC>) {
     }
 }
 
-/// Reads a value from `receiver`. Panics if the sending side stops before the
-/// end of the protocol.
+// Reads a value from `receiver`. It does not panic when the sender sends the
+// whole value, as `serialise` does, so the `unwrap`s only fail otherwise.
 pub fn deserialise(receiver: mpsc::Receiver<JsonC>) -> Json {
     match receiver.recv().unwrap() {
         JsonC::Null => Json::Null,

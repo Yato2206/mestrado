@@ -1,11 +1,11 @@
 // exercise 12
 
-// No `recv` below is unwrapped: a failing `recv` ends the function. The failing
-// branches cannot happen when the requirement of `eval` holds: the producer
-// sends the whole protocol (so `recv` does not fail), and the value conforms
-// to a schema that the accessor was checked against (so it has the expected
-// shape, entry and length). Returning, rather than `unwrap`, never panics.
-//
+// No `recv` below is unwrapped: a failing `recv` ends the function. When the
+// requirement of `eval` holds, the failing branches cannot happen: the producer
+// sends the whole protocol, so every `recv` succeeds, and the value conforms to
+// a schema that the accessor was checked against, so it has the expected shape,
+// entry and length. Returning, rather than `unwrap`, never panics.
+
 // A `send` fails only if the consumer of the result dropped its receiver, that
 // is, it does not want that part of the result.
 
@@ -157,7 +157,7 @@ enum Unread {
 }
 
 /// Drops a part of the input. A producer may be far ahead, leaving a long chain
-/// of receivers inside queued messages; dropping the first one would drop the
+/// of receivers inside queued messages. Dropping the first one would drop the
 /// others recursively and overflow the stack. So we take apart, with a loop,
 /// what is *already queued*. `try_recv` never waits for the producer.
 fn discard(part: Unread) {

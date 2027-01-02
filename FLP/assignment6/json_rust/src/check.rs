@@ -1,4 +1,4 @@
-//exercie 11 b)
+// exercise 11 b)
 
 // the judgement a : S => S', one case per inference rule.
  
@@ -47,7 +47,8 @@ pub fn check(accessor: &Accessor, schema: &Schema) -> Result<Schema, String> {
         )),
     }
 }
- 
+
+// The kind of value that conforms to a schema.
 fn kind(schema: &Schema) -> &'static str {
     match schema {
         Schema::Null => "null",

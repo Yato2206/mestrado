@@ -21,7 +21,7 @@ pub enum Schema {
     Object(BTreeMap<String, Schema>),
 }
  
-/// Does `value` conform to `schema`?
+// Does `value` conform to `schema`?
 pub fn conforms(value: &Json, schema: &Schema) -> bool {
     match (schema, value) {
         (Schema::Null, Json::Null)
@@ -52,7 +52,7 @@ mod tests {
         Schema::Array(Box::new(element), min)
     }
  
-    /// The schema Person of the assignment.
+    // The schema Person of the assignment.
     fn person() -> Schema {
         object_schema([
             ("name", Schema::String),
